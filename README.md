@@ -4,6 +4,8 @@
 
 A small Google Drive style app. Sign up, make folders, upload files, preview them in the browser, rename and delete them.
 
+**[Open the live site](https://file-cloud-ten.vercel.app)**
+
 Built with Next.js (App Router), React, TypeScript, Tailwind CSS and Supabase.
 
 ## What it does
