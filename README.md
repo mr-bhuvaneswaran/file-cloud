@@ -1,136 +1,84 @@
 # File Cloud
 
-A modern Google Drive clone built with Next.js (App Router), React, Supabase, Auth.js, and Tailwind CSS.
+![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white) ![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white) ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white)
 
-## 🚀 Project Overview
-File Cloud is a full-featured, secure, and beautiful cloud storage app. Users can sign up, log in, and manage their files and folders with a Google Drive-like interface. All files are stored securely in Supabase Storage, and access is protected by Row Level Security (RLS).
+A small Google Drive style app. Sign up, make folders, upload files, preview them in the browser, rename and delete them.
 
----
-## 🚀 Live Demo
-Check out the live demo at [File Cloud](https://file-cloud-ten.vercel.app/)
+Built with Next.js (App Router), React, TypeScript, Tailwind CSS and Supabase.
 
----
+## What it does
 
-## 🛠️ Tech Stack
-- **Frontend:** Next.js (App Router), React, TypeScript, Tailwind CSS
-- **Backend/API:** Next.js API routes (App Router)
-- **Database & Storage:** Supabase (Postgres + Storage)
-- **Authentication:** Auth.js (NextAuth), Supabase Auth
-- **UI:** Heroicons, custom CSS animations
+- **Accounts:** sign up and log in with Supabase Auth, with live checks on the email and password fields.
+- **Folders:** nested folders with a breadcrumb trail.
+- **Uploads:** drag and drop, up to 5 files at a time, 10 MB each. Images, PDFs, text and video only.
+- **Private previews:** files are opened through signed links that expire after an hour.
 
----
+## How it works
 
-## ✨ Features
-- **Authentication:**
-  - Sign up & login with live validation
-  - Secure session management (NextAuth + Supabase)
-  - Redirects and protected routes
-- **Drive UI:**
-  - Google Drive-like explorer with folders and files
-  - Breadcrumb navigation
-  - Drag-and-drop and multi-file upload (up to 5 files at once)
-  - File type/size validation (images, PDFs, text, video; max 10MB)
-  - Unique file naming to avoid conflicts
-  - File/folder actions: create, rename, delete, preview
-  - File preview (images, PDFs, text, video; fallback to metadata card)
-  - Signed URLs for private file previews
-  - Responsive/mobile-friendly UI
-  - Animated About section and custom favicon
-- **Supabase Integration:**
-  - All file/folder operations use Supabase Storage and a `files` table
-  - RLS: users can only access their own files
-  - Secure uploads via Next.js API route (`/api/upload`)
-- **Error Handling & UX:**
-  - Clear error messages for auth, upload, and preview
-  - Loading spinners and polished feedback
-  - Accessible forms and keyboard navigation
-
----
-
-## 📝 Setup Instructions
-
-### 1. **Clone the Repo**
-```bash
-git clone <your-repo-url>
-cd File Cloud/frontend
+```mermaid
+flowchart LR
+  B[Browser, React] -->|who is signed in| A[Supabase Auth]
+  B -->|the files| S[Private storage bucket]
+  B -->|names, folders, owner| P[(Postgres: files)]
 ```
 
-### 2. **Install Dependencies**
-```bash
-npm install
-```
+- Each upload is saved under `<user id>/<folder>/<name>_<timestamp>`, so two files with the same name never overwrite each other.
+- Files and folders share one `files` table. `parent_id` points to the folder a row sits in, which is all the nesting needs.
+- The browser talks to Supabase directly, so row-level security in Postgres is what keeps one person's files away from another's. The app only ever holds the public key.
 
-### 3. **Configure Environment Variables**
-Create a `.env.local` file in the `frontend` directory:
-```
-NEXT_PUBLIC_SUPABASE_URL=your-supabase-url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
-```
-> **Do NOT use the service role key in the frontend!**
+The main screen is `src/components/drive/DriveExplorer.tsx`.
 
-### 4. **Supabase Setup**
-- Create a Supabase project at [supabase.com](https://supabase.com/)
-- Create a **Storage bucket** named `user-files`
-- Create a `files` table with columns:
-  - `id` (uuid, primary key)
-  - `name` (text)
-  - `type` (text: 'file' or 'folder')
-  - `user_id` (uuid)
-  - `parent_id` (uuid, nullable)
-  - `mimetype` (text, nullable)
-  - `size` (int, nullable)
-  - `url` (text, nullable)
-  - `created_at` (timestamp, default now())
-- **Enable RLS** and add a policy so users can only access their own files:
-  ```sql
-  CREATE POLICY "Users can access their own files" ON files
-    FOR ALL USING (auth.uid() = user_id);
-  ```
-- **CORS:** In Supabase Storage settings, allow your Vercel domain and `localhost:3000` for development.
+## Run it
 
-### 5. **Update Favicon & Branding (Optional)**
-- Replace `public/favicon.ico` and update app title in `app/layout.tsx` if desired.
+1. Create a Supabase project and a **private** storage bucket named `user-files`.
+2. Run this in the Supabase SQL editor:
 
----
+   ```sql
+   create table files (
+     id uuid primary key default gen_random_uuid(),
+     name text not null,
+     type text not null check (type in ('file', 'folder')),
+     user_id uuid not null references auth.users (id),
+     parent_id uuid references files (id) on delete cascade,
+     mimetype text,
+     size int,
+     url text,
+     created_at timestamptz default now()
+   );
 
-## ⚙️ Running the Project
+   alter table files enable row level security;
 
-### Development
-```bash
-npm run dev
-```
-- App runs at [http://localhost:3000](http://localhost:3000)
+   create policy "Own rows only" on files
+     for all to authenticated
+     using (auth.uid() = user_id)
+     with check (auth.uid() = user_id);
 
-### Production
-```bash
-npm run build
-npm start
-```
+   create policy "Own files only" on storage.objects
+     for all to authenticated
+     using (bucket_id = 'user-files' and (storage.foldername(name))[1] = auth.uid()::text)
+     with check (bucket_id = 'user-files' and (storage.foldername(name))[1] = auth.uid()::text);
+   ```
 
----
+3. Add a `.env.local` file:
 
-## 🚀 Deploying to Vercel
-1. Push your code to GitHub/GitLab/Bitbucket.
-2. Go to [vercel.com](https://vercel.com) and import your repo.
-3. Set the environment variables in the Vercel dashboard:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-4. Deploy!
-5. Add your Vercel domain to Supabase Storage CORS settings.
+   ```
+   NEXT_PUBLIC_SUPABASE_URL=...
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+   ```
 
----
+4. Start it:
 
-## 🛡️ What to Change If You Clone
-- **Supabase keys:** Set your own project's URL and anon key in `.env.local`.
-- **Storage bucket:** Make sure the bucket name matches (`user-files`).
-- **RLS policies:** Double-check RLS is enabled and correct.
-- **CORS:** Add your deployed domain to Supabase Storage CORS.
-- **(Optional) Branding:** Update favicon, app title, and About section.
+   ```bash
+   npm install
+   npm run dev
+   ```
 
----
+## What I would do next
 
-## 🙏 Credits
-- Built with [Next.js](https://nextjs.org/), [Supabase](https://supabase.com/), [Tailwind CSS](https://tailwindcss.com/), [Heroicons](https://heroicons.com/), and [Auth.js](https://authjs.dev/).
+- Move uploads to the server. `src/app/api/upload/route.ts` is a first draft of that and isn't used yet, because it still has to read the signed-in user from the request.
+- Remove a deleted folder's files from storage, not only its rows.
+- Add tests for the upload rules.
 
-## 📄 License
+## License
+
 MIT
